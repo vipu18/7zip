@@ -1,0 +1,31 @@
+name: Publish tested Arch package
+on:
+  push:
+    branches: [linux-gui]
+    paths: ['.github/workflows/release-arch.yml']
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: linux-gui-v0.1.r2
+      SOURCE: 37d8483d98b75d79772d2115574812abfcb63c5b
+    steps:
+      - name: Publish the verified Arch build from run 2
+        run: |
+          set -euo pipefail
+          test "$(gh run view 51799801675 --json headSha --jq .headSha)" = "$SOURCE"
+          gh run download 51799801675 -n 7zip-fm-pacman
+          files=(7zip-fm-*.pkg.tar.zst)
+          test "${#files[@]}" = 1
+          pkg="${files[0]}"
+          sha256sum "$pkg" > "$pkg.sha256"
+          gh release create "$TAG" "$pkg" "$pkg.sha256" --target "$SOURCE" --title '7-Zip File Manager for Linux 0.1.r2' --notes "Arch Linux and CachyOS package. Install with `printf 'sudo pacman -U ./%s' "$pkg"`. Launch with 7zFM. Uses the distribution 7zip and PySide6 packages."
+          gh release view "$TAG" --json assets --jq '.assets[].url'
+          mkdir verify
+          gh release download "$TAG" -p "$pkg" -D verify
+          cmp "$pkg" "verify/$pkg"
