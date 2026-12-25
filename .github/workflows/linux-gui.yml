@@ -1,0 +1,73 @@
+name: Linux 7-Zip File Manager
+on:
+  push:
+    branches: [linux-gui, main]
+    paths: ['Linux/**', 'C/**', 'CPP/**', '.github/workflows/linux-gui.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      QT_QPA_PLATFORM: offscreen
+      BUNDLE: 7zFM-linux-x86_64
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y zstd libegl1 libgl1 libxkbcommon-x11-0 libxcb-cursor0
+          python -m pip install PySide6-Essentials==6.8.3 pyinstaller==6.13.0
+      - name: Compile 7zz from this checkout
+        run: |
+          cd CPP/7zip/Bundles/Alone2
+          make -j"$(nproc)" -f makefile.gcc
+          mkdir -p "$RUNNER_TEMP/bin"
+          install -m755 "$(find . -type f -name 7zz -print -quit)" "$RUNNER_TEMP/bin/7zz"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Test archive operations
+        run: |
+          test "$(command -v 7zz)" = "$RUNNER_TEMP/bin/7zz"
+          make -C Linux test
+      - name: Freeze Qt application and package portable tarball
+        run: |
+          python -m PyInstaller --noconfirm --onedir --name 7zFM-qt Linux/7zFM.py
+          mv dist/7zFM-qt "$BUNDLE"
+          install -m755 "$RUNNER_TEMP/bin/7zz" "$BUNDLE/7zz"
+          cp -r DOC "$BUNDLE/"
+          cp Linux/README.md Linux/7zFM.desktop "$BUNDLE/"
+          cat > "$BUNDLE/7zFM" <<'EOF'
+          #!/bin/sh
+          set -eu
+          dir=$(dirname "$(readlink -f "$0")")
+          export PATH="$dir:$PATH"
+          exec "$dir/7zFM-qt" "$@"
+          EOF
+          chmod +x "$BUNDLE/7zFM"
+          tar --zstd -cf "$BUNDLE.tar.zst" "$BUNDLE"
+          sha256sum "$BUNDLE.tar.zst" > "$BUNDLE.tar.zst.sha256"
+      - name: Verify compressed package and launch
+        run: |
+          sha256sum -c "$BUNDLE.tar.zst.sha256"
+          mkdir smoke
+          tar --zstd -xf "$BUNDLE.tar.zst" -C smoke
+          cd "smoke/$BUNDLE"
+          ./7zz i
+          status=0
+          timeout 5 ./7zFM || status=$?
+          test "$status" = 124
+      - uses: actions/upload-artifact@v4
+        with:
+          name: 7zFM-linux-x86_64
+          path: |
+            *.tar.zst
+            *.tar.zst.sha256
+          compression-level: 0
+          if-no-files-found: error
