@@ -71,3 +71,55 @@ jobs:
             *.tar.zst.sha256
           compression-level: 0
           if-no-files-found: error
+
+  arch:
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    timeout-minutes: 20
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - name: Prepare Arch build environment
+        run: |
+          pacman -Syu --noconfirm --needed git python pyside6 7zip glib2
+          useradd -m builder
+      - uses: actions/checkout@v4
+      - name: Build native pacman package
+        shell: bash
+        run: |
+          cp -r Linux /home/builder/gui
+          cd /home/builder/gui
+          cat > PKGBUILD <<'EOF'
+          pkgname=7zip-fm
+          pkgver=0.1.rBUILD
+          pkgrel=1
+          pkgdesc='Qt 6 file and archive manager for 7-Zip'
+          arch=(any)
+          url='https://github.com/vipu18/7zip/tree/linux-gui/Linux'
+          license=(LicenseRef-Unspecified)
+          depends=(python pyside6 7zip glib2 coreutils)
+          package() {
+            make -C "$startdir" PREFIX=/usr DESTDIR="$pkgdir" install
+            install -Dm644 "$startdir/README.md" "$pkgdir/usr/share/doc/$pkgname/README.md"
+          }
+          EOF
+          sed -i "s/rBUILD/r$GITHUB_RUN_NUMBER/" PKGBUILD
+          chown -R builder:builder /home/builder/gui
+          runuser -u builder -- makepkg --clean --noconfirm
+          cp *.pkg.tar.zst "$GITHUB_WORKSPACE/"
+      - name: Install and test on Arch
+        shell: bash
+        run: |
+          pacman -U --noconfirm ./*.pkg.tar.zst
+          pacman -Qk 7zip-fm
+          test -f /usr/share/applications/7zFM.desktop
+          cd /home/builder/gui
+          runuser -u builder -- make test
+          status=0
+          runuser -u builder -- timeout 5 /usr/bin/7zFM || status=$?
+          test "$status" = 124
+      - uses: actions/upload-artifact@v4
+        with:
+          name: 7zip-fm-pacman
+          path: '*.pkg.tar.zst'
+          if-no-files-found: error
