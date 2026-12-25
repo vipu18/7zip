@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=7-Zip File Manager (Linux)
+Exec=7zFM %f
+Icon=package-x-generic
+Terminal=false
+Categories=Utility;Archiving;Compression;
+MimeType=application/x-7z-compressed;application/zip;application/x-tar;application/vnd.rar;application/gzip;application/x-xz;
